@@ -261,6 +261,10 @@ The shared contract (`shared/test-harness/README.md`), all JSON-serializable:
 | `menu` | `id` | Opens a menu |
 | `fxCount` | | Counts live particles |
 
+Android Back-gesture fix (2026-12-10), on `window.__game` itself:
+- `backGuard(opts)`: the Android Back guard `{android, armed, onEntry, live, arms, caught}`; `opts.android` turns the Android behaviour (the guard and the `html.android` edge insets) on or off, `opts.arm` arms it now if a battle is live.
+- `canvasLoss()`: the canvas context-loss state `{lost, recoveries}`.
+
 `getState()` returns:
 ```
 { scene, screen, paused, ready, loading,
