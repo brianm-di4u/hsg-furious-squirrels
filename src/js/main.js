@@ -413,6 +413,8 @@ App.onHud = (a) => {
 function toggleSound() {
   const s = App.save.settings;
   s.sound = !s.sound; persist('settings', 'sound'); applySettings();
+  // the button shows its new state now, in this handler, not when the HUD next redraws
+  hud.syncSound();
   say(s.sound ? 'Sound on' : 'Sound off'); kick();
 }
 

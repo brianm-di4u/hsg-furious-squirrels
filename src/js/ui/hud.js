@@ -53,6 +53,15 @@ export class Hud {
 
   show(on) { this.root.classList.toggle('on', on); }
 
+  // the speaker button's icon, pressed state and label follow the Sound switch. The toggle calls this at once, so the
+  // button (and a screen reader) shows the new state in the same task, not on the next frame; it redraws only on a change
+  syncSound() {
+    const on = this.app.save.settings.sound !== false, sn = this.el('b-sound');
+    if (sn._on === on) return;
+    sn._on = on; sn.innerHTML = on ? SPEAKER.on : SPEAKER.off;
+    sn.setAttribute('aria-pressed', String(!on)); sn.setAttribute('aria-label', on ? 'Mute sound' : 'Sound is muted. Turn sound on');
+  }
+
   buildNutBar() {
     const sim = this.app.sim, team = sim.b.turn.team, inv = sim.b.teams[team].inventory;
     const bar = this.el('nutbar');
@@ -132,8 +141,7 @@ export class Hud {
     mv.querySelector('.lbl').textContent = app.showPerches ? 'Done' : compactView() ? 'Move' : `Move (${stam}%)`;
     mv.querySelector('.stam b').style.width = stam + '%';
     mv.setAttribute('aria-label', `Move: ${stam}% stamina left`);
-    const on = app.save.settings.sound !== false, sn = this.el('b-sound');
-    if (sn._on !== on) { sn._on = on; sn.innerHTML = on ? SPEAKER.on : SPEAKER.off; sn.setAttribute('aria-pressed', String(!on)); sn.setAttribute('aria-label', on ? 'Mute sound' : 'Sound is muted. Turn sound on'); }
+    this.syncSound();
     // call fade
     if (this.callT > 0) { this.callT -= 1 / 60; if (this.callT <= 0) this.el('call').classList.remove('show'); }
     // the mini-map strip hangs just under the top row, whatever height that row has at a large text size
