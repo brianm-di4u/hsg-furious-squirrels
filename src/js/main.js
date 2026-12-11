@@ -19,6 +19,8 @@ import { blurbFor, resultLine, LEVEL_FACTS, TAUNTS, GROANS, koAllowed, starsFor,
 const ALL = typeof LEVELS !== 'undefined' ? LEVELS : {};
 const STORY = Object.values(ALL).filter((L) => /^story-/.test(L.id)).sort((a, b) => a.n - b.n);
 const GUIDE = { easy: 0.4, medium: 0.22, sharp: 0.1, hard: 0 };
+// Android browsers turn a swipe in from either side edge into Back (see --edge-guard in main.css and the Back guard below).
+const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
 
 const App = {
   scene: 'boot', ready: false, loading: 0, paused: false, testPaused: false, time: 0, clock: null, steps: 0,
@@ -469,7 +471,7 @@ App.onMenu = (act, d) => {
     case 'back':
       if (App.scene === 'battle') return screens.show('pause');
       return showTitle();
-    case 'resume': App.paused = false; screens.hide(); kick(); return;
+    case 'resume': App.paused = false; screens.hide(); modalClosedAt = performance.now(); kick(); return;
     case 'restart': if (askLeave('restart')) return; return startBattle({ ...App.setup, battle: null, seed: App.setup.mode === 'daily' ? App.setup.seed : undefined });
     case 'again': {
       // "Retry same wind" replays the battle's own seed: the same wind, birds and first thrower
@@ -498,7 +500,7 @@ App.onMenu = (act, d) => {
     case 'prepGo': { const pd = screens.data; return startBattle({ ...pd.setup, buys: { ...pd.bought } }); }
     case 'prepBack': return App.onMenu(screens.data.setup.mode === 'story' ? 'story' : 'quick');
     case 'buy': { const r = App.sim.buy(App.sim.b.teams.findIndex((t) => t.human), d.kind); if (r.ok) sfx('buy'); return screens.refresh(); }
-    case 'nextRound': App.lastShot = null; App.shotTrail = null; playTheme(themeFor(App.level)); App.sim.b.teams.forEach((tm, t) => { if (!tm.human) aiShop(App.sim, t); }); App.sim.continueBattle(); App.sim.drain(); screens.hide(); renderer.setLevel(App.level, App.sim); App.vis = {}; App.craterN = 0; onTurnStart(false); frameCamera(true); kick(); return;
+    case 'nextRound': App.lastShot = null; App.shotTrail = null; playTheme(themeFor(App.level)); App.sim.b.teams.forEach((tm, t) => { if (!tm.human) aiShop(App.sim, t); }); App.sim.continueBattle(); App.sim.drain(); screens.hide(); modalClosedAt = performance.now(); renderer.setLevel(App.level, App.sim); App.vis = {}; App.craterN = 0; onTurnStart(false); frameCamera(true); kick(); return;
     case 'locked': return;
     default: return;
   }
@@ -514,6 +516,7 @@ function askLeave(then) {
 
 function showTitle() {
   dropCheer();
+  disarmBackGuard(); // the title screen has no battle to lose, so Back leaves at once
   App.scene = 'title'; document.body.dataset.scene = 'title';
   hud.show(false);
   // a living battlefield behind the title
@@ -541,6 +544,7 @@ function showTitle() {
 const TIER_KEYS = ['Easy', 'Medium', 'Sharp', 'Hard']; // the saved win counters, in the order of TIERS
 const LOSS_OFFER = 3; // losses in a row on one Story battle before the results card offers Easy
 function battleOver() {
+  disarmBackGuard();
   const sim = App.sim, b = sim.b, res = b.result, L = App.level, s = App.save;
   const me = b.teams.findIndex((t) => t.human);
   const win = res.battleWinner === me;
@@ -853,7 +857,7 @@ function loadSoil() {
   const img = new Image();
   App.loading++;
   img.src = 'assets/' + man['tex-soil'].file;
-  img.decode().then(() => { renderer.terrain.tex = mirrorTile(img); if (App.level && App.sim) { renderer.terrain.paint(App.level, App.sim, makeRng(App.level.seed ^ 0x7e11)); App.craterN = App.sim.b.craters.length; } }).catch(() => {}).finally(() => { App.loading--; kick(); });
+  img.decode().then(() => { App.soilImg = img; renderer.terrain.tex = mirrorTile(img); if (App.level && App.sim) { renderer.terrain.paint(App.level, App.sim, makeRng(App.level.seed ^ 0x7e11)); App.craterN = App.sim.b.craters.length; } }).catch(() => {}).finally(() => { App.loading--; kick(); });
 }
 
 // a 2x2 mirrored copy of a texture tiles without seams (a painted texture rarely matches at its edges)
@@ -877,7 +881,7 @@ function loadArt(L) {
   const img = new Image();
   App.loading++;
   img.src = 'assets/' + file;
-  img.decode().then(() => { const fa = featherArt(img, L); App.art[key] = { img: fa, soft: archArt(fa), w: ent.w, h: ent.h, base: ART_BASE[file.split('-')[1]] ?? ART_BASE.middle }; if (App.level === L) renderer.art = App.art[key]; })
+  img.decode().then(() => { const fa = featherArt(img, L); App.art[key] = { img: fa, soft: archArt(fa), raw: img, lv: L, w: ent.w, h: ent.h, base: ART_BASE[file.split('-')[1]] ?? ART_BASE.middle }; if (App.level === L) renderer.art = App.art[key]; })
     .catch(() => {}).finally(() => { App.loading--; kick(); });
 }
 
@@ -1103,7 +1107,7 @@ function handleEvents() {
         onTurnStart(false); if (!(App.koHold > 0)) frameCamera(false); else App.reframe = true; break;
       }
       case 'round': break;
-      case 'roundEnd': case 'battleEnd': App.pendingEnd = { type: ev.type, t: wallNow() + 1.3 }; break;
+      case 'roundEnd': case 'battleEnd': App.pendingEnd = { type: ev.type, t: wallNow() + 1.3 }; if (ev.type === 'battleEnd') disarmBackGuard(); break;
       default: break;
     }
   }
@@ -1262,7 +1266,7 @@ function frame(now) {
     renderer.fx.update(dtw); if (renderer.fx.busy()) busy = true;
     renderer.steam.update(App.reduced ? dtw * 0.5 : dtw);
     if (sim) updateGuide();
-    if (sim) renderer.draw(App);
+    if (sim && !canvasLost) renderer.draw(App); // a lost canvas draws nothing; recoverCanvases() repaints once it is back
     if (App.scene === 'battle' && sim) { hud.update(); hud.root.style.visibility = screens.cur ? 'hidden' : ''; }
     App.busy = busy;
     // ambient life (tails, clouds, steam) keeps a slow redraw going; isIdle() ignores it
@@ -1324,12 +1328,111 @@ window.addEventListener('pagehide', () => handleVisibility(true));
 window.addEventListener('pageshow', () => handleVisibility(document.hidden));
 
 // ---------------------------------------------------------------------------------------------------------------
+// Android Back guard
+// Android's Back (a swipe in from either side edge, or the Back key) leaves the page, and on a tab's first page it closes
+// the tab. A drag to aim or to look around starts anywhere on the battlefield, edges included, so a stray swipe could end a
+// battle. While a battle is live it keeps one extra history entry: the first Back lands on it, closes the open card or says
+// how to leave, and the next Back leaves as usual. The entry is pushed from a press (Chrome skips entries pushed without one)
+// and is never put back on its own, so the guard costs at most one extra Back. Inside the site player the entry belongs to
+// the game's frame, which shares the tab's history.
+const BG = { android: IS_ANDROID, armed: false, skip: 0, arms: 0, caught: 0 };
+const BACK_NOTICE = 'Go back again to leave the battle.';
+let modalClosedAt = -1e9; // when the pause card or the acorn shop last closed
+const onGuardEntry = () => { try { return !!(history.state && history.state.hsgGuard); } catch (e) { return false; } };
+// a battle in progress: not the title or its menus, not a battle that has ended (its last knockout, the results card)
+const backGuardLive = () => BG.android && App.ready && App.scene === 'battle' && !!App.sim && App.sim.b.phase !== 'battleEnd'
+  && !(App.pendingEnd && App.pendingEnd.type === 'battleEnd') && screens.cur !== 'results';
+function armBackGuard() {
+  if (BG.armed || !backGuardLive()) return;
+  try { history.pushState({ hsgGuard: 1 }, ''); BG.armed = true; BG.arms++; } catch (e) { /* history locked (sandboxed frame) */ }
+}
+function disarmBackGuard() {
+  if (!BG.armed) return;
+  BG.armed = false;
+  // step off the entry, so the next Back leaves at once instead of landing on a guard that no longer guards anything
+  if (onGuardEntry()) { BG.skip++; try { history.back(); } catch (e) { BG.skip--; } }
+}
+// a pull to aim that was under way when Back came is dropped, and the aim goes back to where it was
+function cancelDrag() {
+  if (drag && drag.aim && drag.moved && App.sim && App.sim.b.phase === 'aim') { App.sim.setAim(drag.a0); App.guideKey = ''; }
+  drag = null; pinch = null; tapArm = null; ptrs.clear(); App.dragRing = null;
+}
+// anything that runs by the clock: a flight, the rival's turn, the round's end, or the turn timer on the player's turn
+function battleRunning() {
+  const b = App.sim.b;
+  return b.phase !== 'aim' || !humanTurn() || !!App.pendingEnd || !!App.save.settings.turnTimer;
+}
+// a status line under the open card's heading (the HUD's calls are hidden while a card is open)
+function cardNotice(text) {
+  const h = screens.root.querySelector('.panel h2');
+  if (!h) return;
+  const old = screens.root.querySelector('.panel .backnote'); if (old) old.remove();
+  const p = document.createElement('p'); p.className = 'tagline backnote'; p.setAttribute('role', 'status'); p.textContent = text;
+  h.after(p);
+}
+// after the press's own handler, so the press that starts a battle arms the battle it opens; only a real press counts (the
+// click that closes a card on Back is the game's own, and must not put the entry straight back)
+for (const ev of ['pointerup', 'click', 'keydown']) document.addEventListener(ev, (e) => { if (e.isTrusted && BG.android && !BG.armed) setTimeout(armBackGuard, 0); }, { passive: true, capture: true });
+window.addEventListener('popstate', () => {
+  const was = BG.armed;
+  BG.armed = onGuardEntry();
+  if (BG.skip) { BG.skip--; return; }
+  if (!was || BG.armed) return;
+  BG.caught++;
+  cancelDrag();
+  // Back closes the open card first (the pause card resumes, Settings and How to Play go back to it), as on any Android dialog
+  if (screens.cur && screens.root.querySelector('[data-back]')) { screens.nav({ cancel: true }); kick(); return; }
+  if (performance.now() - modalClosedAt < 700) return; // the swipe's first touch already closed a card
+  if (!backGuardLive()) return;
+  // the turn's start is saved as it comes (a Story battle's resume slot), so there is nothing left to write here
+  if (screens.cur) cardNotice(BACK_NOTICE); // the acorn shop between rounds
+  else if (battleRunning()) { pauseGame(); cardNotice(BACK_NOTICE); }
+  else hud.call(BACK_NOTICE, 2600);
+  say(BACK_NOTICE);
+  kick();
+});
+window.addEventListener('pageshow', () => { BG.armed = onGuardEntry(); BG.skip = 0; });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Canvas context loss
+// When the browser's GPU process restarts (memory pressure, a driver reset, a long stay in the background) an accelerated
+// canvas comes back blank, and so does every cached layer: the terrain with its craters, the backdrops, the tree sprites,
+// the soil texture and the nut icons. Nothing redrew them, so a live battle went on over empty ground. While the context is
+// lost the battlefield is not drawn; once it is back every cache is painted again from its source and the view redrawn.
+let canvasLost = false, canvasRecoveries = 0, recoverTimer = 0;
+function recoverCanvases() {
+  recoverTimer = 0;
+  if (renderer.g.isContextLost && renderer.g.isContextLost()) return; // still lost: contextrestored brings us back here
+  canvasLost = false; canvasRecoveries++;
+  if (App.soilImg) renderer.terrain.tex = mirrorTile(App.soilImg);
+  for (const a of Object.values(App.art)) if (a.raw) { a.img = featherArt(a.raw, a.lv); a.soft = archArt(a.img); }
+  if (App.level && App.sim) { renderer.repaint(App.level, App.sim); App.craterN = App.sim.b.craters.length; }
+  hud.barKey = ''; hud.windKey = ''; // the nut bar's icons and the wind flag are drawn again on the next HUD update
+  screens.paintIcons(); decorateScreen();
+  if (screens.cur === 'journal') paintPostcards();
+  kick();
+}
+const queueRecover = () => { if (!recoverTimer) recoverTimer = setTimeout(recoverCanvases, 0); };
+canvas.addEventListener('contextlost', () => { canvasLost = true; });
+canvas.addEventListener('contextrestored', queueRecover);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (canvasLost || (renderer.g.isContextLost && renderer.g.isContextLost()))) { canvasLost = true; queueRecover(); } });
+
+// ---------------------------------------------------------------------------------------------------------------
 // boot
 installHooks(App, {
   stepOnce, startBattle, showTitle, rivalTier, frameCamera, battleOver, planTurn, hashBattle, ALL, STORY, persist, applySettings,
   idle: () => App.ready && App.loading === 0 && !(App.sim && App.sim.busy() && App.scene === 'battle') && !App.aiActive && !App.pendingEnd && !App.busy,
+  // Android Back guard (see armBackGuard). {android: true|false} turns the Android behaviour (the guard and the edge insets) on or off for tests.
+  backGuard(o) {
+    if (o && typeof o.android === 'boolean') { BG.android = o.android; document.documentElement.classList.toggle('android', o.android); if (!o.android) disarmBackGuard(); }
+    if (o && o.arm) armBackGuard();
+    return { android: BG.android, armed: BG.armed, onEntry: onGuardEntry(), live: backGuardLive(), arms: BG.arms, caught: BG.caught };
+  },
+  // canvas context-loss recovery (see recoverCanvases)
+  canvasLoss: () => ({ lost: canvasLost, recoveries: canvasRecoveries }),
 });
 try {
+  document.documentElement.classList.toggle('android', IS_ANDROID); // keeps the HUD's buttons out of the Back-gesture edge strips (main.css --edge-guard)
   applySettings();
   loadSprites();
   loadSoil();

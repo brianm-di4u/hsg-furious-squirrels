@@ -159,6 +159,17 @@ body.reduced .call, body.reduced .hint { transition: none; }
   .throw { min-width: 80px; font-size: calc(17px * var(--text-scale)); }
 }
 
+/* Android reads a swipe that starts in the outer ~24 dp of either side edge (~32 dp at its highest sensitivity; a CSS px is
+   a dp there) as Back, so a tap on Move, Throw! or an end nut that drifted inward left the game. On Android the bottom
+   controls keep 32 px clear at both side edges; the battlefield itself still reaches the edge (the Back guard in main.js
+   covers a drag that starts there). iOS and desktop keep their layout. */
+html.android { --edge-guard: 32px; }
+html.android .hud .bottom { padding-left: max(var(--edge-guard), env(safe-area-inset-left)); padding-right: max(var(--edge-guard), env(safe-area-inset-right)); }
+/* the inset costs 44 px of row: a narrow phone wraps all seven nuts onto a second row instead of scrolling the last out of
+   sight (a row that fits does not wrap), and the short landscape row takes it from the aim readout */
+@media (max-width: 700px) and (min-height: 481px) { html.android .nutbar { flex-wrap: wrap; justify-content: space-evenly; overflow-x: visible; } }
+@media (max-height: 480px) { html.android .readout { width: 156px; } }
+
 /* ---------- screens ---------- */
 .screens { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 .screens.on { display: flex; }

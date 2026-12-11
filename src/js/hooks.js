@@ -45,6 +45,8 @@ export function installHooks(App, api) {
       return summary();
     },
     isIdle() { return api.idle(); },
+    backGuard(o) { return api.backGuard(o); },
+    canvasLoss() { return api.canvasLoss(); },
     audioList() { return audioList(); },
     audioRender(name, seconds, wantWav, opts) { return audioRender(name, seconds, wantWav, opts); },
     step(n = 1) { for (let i = 0; i < n; i++) api.stepOnce(); App.kick(); return summary(); },

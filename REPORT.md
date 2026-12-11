@@ -161,3 +161,42 @@ Shipped on 2026-11-01 as `brianm-di4u/hsg-furious-squirrels` tag `v1.0.0` (publi
 - The game is in the Library and is the homepage Featured game at https://www.hsargames.com/games/furious-squirrels/.
 - Checked live: Story battle 1 played in the site's player, with the painted backdrop and sprites loading and no console errors.
 - The site's share image now holds eight Library cards: `scripts/make-og.mjs` lets the card row span the full frame.
+
+## Fix: Android Back gesture could leave the game (2026-12-10, branch `fix/android-edge-back`)
+
+**Cause.** Android's gesture navigation reads a touch that starts in the outer ~24 dp of either side edge (~32 dp at its
+highest sensitivity; a CSS px is a dp in Chrome there) and moves inward as Back. In a battle the bottom controls sat inside
+that strip: in portrait (412x915) Move was 10 px from the left edge, Throw! 10 px from the right, and the nut bar's end buttons
+(Acorn, Hedge) 17 px from the edges; on a phone on its side (915x412, and the site player's 863x256 frame) Acorn was 16 px from
+the left and Throw! 10 px from the right. A tap on one of them that drifted inward, or a drag to aim or to look around that
+started at the edge, left the page; when the game was the tab's first page Back closed the tab, which looks like the browser
+exiting. iOS has no side-edge Back gesture.
+
+**Fixes (`src/`).**
+- **Edge insets, Android only.** At startup `html.android` is set from the user agent. Under it the bottom HUD row keeps
+  32 px clear at both side edges (`--edge-guard`, `max()` with the safe-area insets): Move and Throw! now sit 32 px from the
+  edges and Acorn and Hedge 38-39 px, at all three sizes. The inset costs the row 44 px, so on Android a narrow upright phone
+  wraps the nut bar onto a second row when all seven nuts do not fit (a bar that fits does not wrap; at 360 px it is 5 + 2, spread evenly),
+  and in a short landscape window the aim readout is 156 px wide instead of 176, so all seven nuts still show at 863x256.
+  The banners, turn label and wind flag at the top are not buttons and stay where they were. iOS and desktop are unchanged.
+- **Back guard, Android only, while a battle is live.** The battlefield is a full-screen drag surface (aim, pan), so it cannot
+  be inset. The first real press in a live battle (not the game's own clicks) adds one history entry. A Back then lands on it: a pull to aim under way is
+  dropped and the aim goes back to where it was; an open card is closed (the pause card resumes, Settings and How to Play go
+  back to it); otherwise, when something runs by the clock (a flight, the rival's turn, the end of a round, or the turn timer
+  on the player's turn) the battle pauses and the pause card says "Go back again to leave the battle."; on the player's own
+  untimed turn the battle shows the same line as a call and stays as it is. The line is also read out. The entry is never put
+  back on its own, so the next Back leaves as usual and the next press re-arms. The title, its menus, the end of a battle (its
+  last knockout and the results card) are never guarded, and the title and the end of a battle step off an armed entry. Saves
+  need no flush: the Story resume slot is written as each turn starts. Inside the site player the entry belongs to the game frame.
+- **Canvas context loss.** The game keeps cached canvases (the terrain with its craters, aprons and obstacles, the vector
+  backdrop, the forest band, the tree sprites, the mirrored soil texture, the feathered paintings and the HUD/menu nut icons)
+  and had no `contextlost` handling, so after a GPU-process restart a live battle would go on over blank layers. Now
+  `contextlost` on the battlefield canvas stops drawing; `contextrestored` (or the tab becoming visible with
+  `isContextLost()` true) repaints every cache from its source (the level, the sim's craters, the decoded images) and redraws.
+
+**Tests.** New `tests/android-edge.test.mjs` (android-01..04): button insets at 412x915, 915x412, 863x256 and 360x740 on the
+title, Quick Battle, in play with all seven nuts (inside the window, no nut bar overflow), the pause card and Settings, and
+Throw! unchanged off Android; the Back guard (caught once mid-pull with the aim restored and nothing thrown, the call on an
+untimed turn, the pause card with the turn timer on, Back closing the pause card, then the next Back leaving); stepping off on
+the title and at the end of a battle; the terrain repainted after a context restore. New hooks `backGuard()` and
+`canvasLoss()` (MECHANICS §13).

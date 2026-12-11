@@ -50,14 +50,19 @@ export class Renderer {
 
   setLevel(level, sim) {
     this.level = level;
-    this.terrain.paint(level, sim, makeRng(level.seed ^ 0x7e11));
-    const bd = paintBackdrop(level, makeRng(level.seed ^ 0xbd));
-    this.backdrop = bd;
-    this.band = paintForestBand(level, makeRng(level.seed ^ 0xba));
-    this.trees.invalidate();
+    this.repaint(level, sim);
     this.fx.clear();
     this.steam.reset(level, sim.b.steamLevel);
     this.weather.reset(level, level.seed ^ 0xa17);
+  }
+
+  // The cached layers (terrain with its craters, aprons and obstacles, the vector backdrop, the forest band, the tree
+  // sprites), painted from the level and the sim. Also used when a lost canvas context comes back and every cache is blank.
+  repaint(level, sim) {
+    this.terrain.paint(level, sim, makeRng(level.seed ^ 0x7e11));
+    this.backdrop = paintBackdrop(level, makeRng(level.seed ^ 0xbd));
+    this.band = paintForestBand(level, makeRng(level.seed ^ 0xba));
+    this.trees.invalidate();
   }
 
   carve(x, y, r) { this.terrain.carve(x, y, r); }

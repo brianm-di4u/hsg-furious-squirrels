@@ -14,7 +14,7 @@ export class Screens {
     this.root.innerHTML = html;
     this.root.className = 'screens' + (html ? ' on' : '') + (name === 'title' ? '' : ' dim');
     document.body.dataset.screen = name;
-    this.root.querySelectorAll('canvas[data-nut]').forEach((c) => { const ic = nutIcon(c.dataset.nut, 40); c.width = ic.width; c.height = ic.height; c.getContext('2d').drawImage(ic, 0, 0); });
+    this.paintIcons();
     const more = this.root.querySelector('.help-more'), panel = this.root.querySelector('.panel');
     if (more && panel) panel.addEventListener('scroll', () => { more.style.visibility = panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 30 ? 'hidden' : ''; });
     this.root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { if (!b.disabled) this.app.onMenu(b.dataset.act, b.dataset); }));
@@ -23,6 +23,8 @@ export class Screens {
     const first = this.root.querySelector('[autofocus]:not([disabled])') || this.root.querySelector('button:not([disabled])');
     if (first) first.focus({ preventScroll: true });
   }
+  // the nut icons on the open screen (again after a lost canvas context comes back)
+  paintIcons() { this.root.querySelectorAll('canvas[data-nut]').forEach((c) => { const ic = nutIcon(c.dataset.nut, 40); c.width = ic.width; c.height = ic.height; c.getContext('2d').drawImage(ic, 0, 0); }); }
   refresh() { if (this.cur) { const f = document.activeElement && document.activeElement.dataset ? { act: document.activeElement.dataset.act, v: document.activeElement.dataset.v, k: document.activeElement.dataset.k, kind: document.activeElement.dataset.kind } : null; this.show(this.cur, this.data); if (f) { const el = [...this.root.querySelectorAll('button')].find((b) => b.dataset.act === f.act && b.dataset.v === f.v && b.dataset.k === f.k && b.dataset.kind === f.kind); if (el) el.focus({ preventScroll: true }); } } }
   hide() { this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen; }
   nav(m) {
